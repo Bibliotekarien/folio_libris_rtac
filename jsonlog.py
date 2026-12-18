@@ -30,7 +30,15 @@ access log) carry no `sigel` field at all.
 
 Never in a line this module adds: the fast-track token, FOLIO credentials, or
 client IPs. (uvicorn's access line and the error line do contain the request
-URL, as they always have.)
+URL, as they always have — with any ?token= masked, see mask_access_path in
+application.py.)
+
+The per-lookup line does carry the identifiers asked for (ISBN, ISSN, Bib_ID,
+ONR). They are bibliographic, not personal: with no client IP in the line,
+nothing ties a lookup to a person. They are also what makes the line useful to
+the library reading it ("why did this record show no holdings?"). Adding a
+client IP, a session or any other per-person field to this line would change
+that — don't, without revisiting the platform's logging policy first.
 """
 
 import contextvars

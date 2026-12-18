@@ -190,6 +190,24 @@ def test_error_line_is_tagged_for_a_configured_sigel(
     assert "FOLIO is down" in error["exc"]
 
 
+def test_tagged_error_line_never_contains_the_fast_track_token(
+    client, libraries_dir, settings, monkeypatch, json_lines
+):
+    # The error line quotes the request URL, and a tagged line is the one that
+    # is copied into the library's own log store — the token must be masked
+    # there too, not only in the untagged unknown-sigel case.
+    libraries_dir("alpha", dict(settings, fast_track_token="s3cret-token"))
+    fake = FakeFolioClient(error=RuntimeError("FOLIO is down"))
+    monkeypatch.setattr(application, "get_folio_client", lambda sigel, s: fake)
+
+    client.get("/alpha/rtac", params={"Bib_ID": "1", "token": "s3cret-token"})
+
+    (error,) = [line for line in json_lines() if line["level"] == "ERROR"]
+    assert error["sigel"] == "alpha"
+    assert "s3cret-token" not in json.dumps(error)
+    assert "token=_token_" in error["msg"]
+
+
 def test_lookup_line_never_contains_the_fast_track_token(
     client, libraries_dir, settings, monkeypatch, json_lines
 ):
