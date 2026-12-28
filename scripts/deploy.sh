@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 #
-# Deploy / update the folio_libris_rtac stack on bibliotekarien-vps.
+# Deploy / update the folio_libris_rtac stack on the server it runs on: prod
+# (rtac-vps, rtac.bibliotekarien.se) or qa (bibliotekarien-vps,
+# rtac.qa.bibliotekarien.se). Same script on both; see DEPLOY.md.
 #
 # Run as root (or via sudo). git and docker run as root; the checkout and the
 # directory above it must be owned by root and writable only by root. Nothing
@@ -19,9 +21,11 @@
 #
 # Fetching is kept apart from updating the working tree, so --check never
 # touches it, and the target commit is printed before it is applied: a
-# compromised remote is root on a shared VPS. The repo has no signed releases
+# compromised remote is root on the server. The repo has no signed releases
 # yet and deploys unsigned by default (REQUIRE_SIGNED=0) — turn the check on
 # once releases are tagged with `git tag -s` (GIT_REF=v1.x REQUIRE_SIGNED=1).
+# Prod is to require it before its first deploy; qa keeps following main
+# (bibliotekarien-platform RTAC_VPS.md, phase 1.8).
 #
 # No backup step: the app keeps no state. The per-library settings under
 # libraries/ are configuration that lives only on the server, and are not

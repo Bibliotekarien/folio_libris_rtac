@@ -1,4 +1,34 @@
-# Deploying to bibliotekarien-vps (behind the shared `edge` Caddy)
+# Deploying (behind the platform's `edge` Caddy)
+
+## Two environments
+
+| | prod | qa |
+|---|---|---|
+| Hostname | `rtac.bibliotekarien.se` | `rtac.qa.bibliotekarien.se` |
+| Server | `rtac-vps` (10.0.0.5), rtac only | `bibliotekarien-vps` (10.0.0.4), shared with the platform's other apps |
+| Libraries | the customers' sigels | test sigels only (`chalmers-test`, `sunflower-dev`) |
+| Deploys | signed release tags (`GIT_REF=v1.x REQUIRE_SIGNED=1`, from phase 1.8 of the plan below) | follows `main` |
+| Edge config | bibliotekarien-platform `rtac-vps/edge/` | bibliotekarien-platform `edge/` |
+
+Both run the same image, the same compose files and the same `deploy.sh`;
+everything below applies to either server unless it says otherwise. Only the
+values differ: the server's private IP (`METRICS_BIND_IP`) and the hostname in
+the checks.
+
+A library's settings live on exactly one of them. Customer FOLIO credentials
+are put on rtac-vps only and are never copied to qa. Libris calls the hostname
+the library has registered, so a sigel moves between environments when its
+Libris URL changes, not when the server does.
+
+Customer-facing dashboards show prod only. qa's metrics are relabelled to
+`sigel="qa:<sigel>"` in Prometheus, and qa does not push to the customer Loki
+(observability-platform #101).
+
+The plan for the split, including how prod releases are signed, is
+bibliotekarien-platform `RTAC_VPS.md`; the server setup is
+`rtac-vps/README.md` there.
+
+## Architecture
 
 This service runs as its own `docker compose` stack and is fronted by the
 **shared `edge` Caddy container** (the same proxy that serves room40, matomo,
@@ -20,15 +50,19 @@ The app trusts `X-Forwarded-*` (uvicorn runs with `--proxy-headers
 - **`docker-compose.yml` (this repo)** defines the `rtac` service on a `proxy`
   network. Docker names that network `folio_libris_rtac_proxy` (project name +
   `_proxy`). The `name:` at the top of the file keeps that stable.
-- **`edge/docker-compose.yml`** lists `folio_libris_rtac_proxy` as an `external`
-  network and attaches the `caddy` service to it.
-- **`edge/Caddyfile`** has the `rtac.bibliotekarien.se` site block that proxies
-  to `http://rtac:5000`.
+- **The edge compose file** (bibliotekarien-platform `edge/docker-compose.yml`
+  on qa, `rtac-vps/edge/docker-compose.yml` on prod) lists
+  `folio_libris_rtac_proxy` as an `external` network and attaches Caddy to it.
+- **The site block** proxying to `http://rtac:5000` is bibliotekarien-platform
+  `edge/caddy/gemensamt/rtac.caddy`, imported by both servers' Caddyfiles, so
+  the two environments cannot drift apart in headers or limits.
 
 ## First-time setup
 
-1. DNS: point `rtac.bibliotekarien.se` at the server's public IP. Ports 80 and
-   443 must be open (Caddy needs them for the Let's Encrypt cert).
+1. DNS: point the environment's hostname at the server's public IP. Ports 80
+   and 443 must be open (Caddy needs them for the Let's Encrypt cert). For
+   prod, the whole server setup — firewall, edge, observability — is in
+   bibliotekarien-platform `rtac-vps/README.md`; this file covers the app.
 
 2. Create the service user and get the code. `/opt/rtac` and the checkout
    are owned by root and `scripts/deploy.sh` runs git and docker as root; the
@@ -40,7 +74,8 @@ The app trusts `X-Forwarded-*` (uvicorn runs with `--proxy-headers
        sudo git clone https://github.com/Bibliotekarien/folio_libris_rtac.git /opt/rtac/app
        sudo chmod -R go-w /opt/rtac/app
 
-3. Create the per-library settings (gitignored, live only on the server). They
+3. Create the per-library settings (gitignored, live only on the server) —
+   customer sigels on prod, test sigels on qa, never both. They
    hold FOLIO credentials, so they are not world-readable: owner root, group
    `10001` — the uid/gid the container runs as (`appuser` in the Dockerfile) —
    mode 0640:
@@ -59,15 +94,15 @@ The app trusts `X-Forwarded-*` (uvicorn runs with `--proxy-headers
        sudo cp /opt/rtac/app/deploy/rtac.service /etc/systemd/system/
        sudo systemctl daemon-reload && sudo systemctl enable --now rtac.service
 
-5. Wire it into the edge proxy. The two edge changes are already in the `edge`
-   repo (the external network + the Caddyfile site block); apply them by
-   recreating Caddy:
+5. Wire it into the edge proxy. The network and the site block are already in
+   bibliotekarien-platform; bring the edge stack up (or recreate it, if it was
+   started before this stack existed):
 
-       cd ../edge          # or wherever the edge stack lives on the server
-       docker compose up -d --force-recreate caddy
+       cd /opt/bibliotekarien-platform
+       sudo make edge-up
 
-   Caddy then provisions the TLS cert and starts serving
-   `https://rtac.bibliotekarien.se`.
+   `make` picks the right edge directory from `/etc/bibliotekarien/server.env`.
+   Caddy then provisions the TLS cert and starts serving the hostname.
 
 ## Updating
 
@@ -84,7 +119,11 @@ checkout as-is; `--logs` follows the log afterwards; `--help` lists the rest,
 including `GIT_REF` / `REQUIRE_SIGNED` for signed releases.
 
 The stack is also part of bibliotekarien-platform's `make deploy-all`, which
-runs every stack's `--check` and then each `deploy.sh` in turn.
+runs every stack's `--check` and then each `deploy.sh` in turn — on both
+servers, each with its own list of stacks.
+
+**Deploy qa first.** A change reaches `rtac.qa` with the next deploy of
+`main`; prod gets it only when a signed release tag is deployed there.
 
 Editing a `libraries/<sigel>/settings.json` takes effect without a rebuild
 (settings are read per request); `docker compose restart rtac` is harmless if
@@ -139,7 +178,7 @@ To let the central Prometheus (monitoring-vm) scrape the app, enable the
 metrics overlay by putting two lines in `.env` next to `docker-compose.yml`:
 
     COMPOSE_FILE=docker-compose.yml:docker-compose.metrics.yml
-    METRICS_BIND_IP=10.0.0.4
+    METRICS_BIND_IP=10.0.0.4        # qa (bibliotekarien-vps); 10.0.0.5 on prod (rtac-vps)
 
 and running `docker compose up -d` (or `scripts/deploy.sh`). This publishes
 port 9105 on the **private network address only** — never through Caddy. Going
@@ -147,9 +186,10 @@ through `.env` rather than `-f` flags means every later plain
 `docker compose`/`deploy.sh` run keeps the overlay instead of silently
 dropping the metrics port.
 
-Verify from monitoring-vm: `curl http://10.0.0.4:9105/metrics`.
+Verify from monitoring-vm: `curl http://<METRICS_BIND_IP>:9105/metrics`.
 
-The scrape target (`job_name: rtac` → `10.0.0.4:9105`) lives in the
+The scrape targets (`job_name: rtac` → `10.0.0.4:9105` and `10.0.0.5:9105`,
+with `host` telling them apart) live in the
 **observability-platform** repo. Deploy order matters: enable the overlay
 here **first**, then the scrape target — a dead target pages within minutes
 (TargetNere).
@@ -174,10 +214,13 @@ then no line carries a `sigel`, and Alloy has nothing to route.
 
 ## Verify
 
-    docker compose ps                                                  # rtac healthy
-    curl -I https://rtac.bibliotekarien.se/                            # 200, text/html (landing page)
-    curl   https://rtac.bibliotekarien.se/<sigel>/validate-folio-connection
-    curl  "https://rtac.bibliotekarien.se/<sigel>/rtac?ISBN=9789100000000"
+    docker compose ps                                       # rtac healthy
+    curl -I https://<host>/                                 # 200, text/html (landing page)
+    curl   https://<host>/<sigel>/validate-folio-connection
+    curl  "https://<host>/<sigel>/rtac?ISBN=9789100000000"
+
+`<host>` is `rtac.bibliotekarien.se` on prod and `rtac.qa.bibliotekarien.se`
+on qa. The landing page lists only that server's libraries.
 
 ## Notes / gotchas
 

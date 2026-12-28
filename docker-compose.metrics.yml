@@ -4,7 +4,7 @@
 # get no new port and no new endpoint. To opt in, put two lines in .env:
 #
 #     COMPOSE_FILE=docker-compose.yml:docker-compose.metrics.yml
-#     METRICS_BIND_IP=10.0.0.4        # the address your Prometheus scrapes —
+#     METRICS_BIND_IP=10.0.0.4        # the address your Prometheus scrapes (10.0.0.5 on rtac-vps) —
 #                                     # typically private/internal, never public
 #
 # and `docker compose up -d`. COMPOSE_FILE in .env (rather than `-f` flags on
