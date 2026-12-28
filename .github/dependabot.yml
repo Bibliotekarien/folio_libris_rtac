@@ -1,15 +1,23 @@
 version: 2
 
+# Cadence (2026-12): packages and actions once a month, images every week.
+# Security updates do not follow the schedule: they arrive as soon as an
+# advisory is published. Images are the exception: GitHub's advisory
+# database does not cover container images, so the image PR is the only way
+# OS patches in the base image get in, and it keeps the weekly cadence.
+# Minor/patch updates are grouped per entry; major versions and Anubis arrive
+# one at a time and are read before merging.
+
 updates:
   # Python packages in uv.lock. Security alerts already arrive without this
   # file; this adds the ordinary version updates.
   - package-ecosystem: uv
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
-    # Minor/patch updates are batched into one PR per week. Major versions
+    # Minor/patch updates are batched into one PR per month. Major versions
     # arrive one at a time, to be read before merging.
     groups:
       uv-minor-patch:
@@ -28,13 +36,18 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      docker-minor-patch:
+        patterns: ["*"]
+        exclude-patterns: ["techarohq/anubis"]
+        update-types: [minor, patch]
 
   # The actions in .github/workflows are pinned by SHA; this keeps the SHA
   # and the version comment next to it up to date.
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
     groups:

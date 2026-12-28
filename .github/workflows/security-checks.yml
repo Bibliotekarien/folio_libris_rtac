@@ -17,6 +17,14 @@ on:
   # PR-huvudet, och det är merge-resultatet som deployas.
   push:
     branches: [main]
+  # Varje måndag, även veckor utan PR eller push: Dependabot föreslår kodpaket
+  # bara en gång i månaden, så utan schema kan en ny sårbarhet i det som redan
+  # ligger på main gå obemärkt i veckor. Ett rött schemalagt jobb mejlas till
+  # den som senast ändrade cron-raden — se bibliotekarien-platform/.github/
+  # README.md, "Säkerhetskontroller".
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
