@@ -1,4 +1,4 @@
-# Start the rtac stack at boot (bibliotekarien-vps).
+# Start the rtac stack at boot (rtac-vps for prod, bibliotekarien-vps for qa).
 # Install: sudo cp deploy/rtac.service /etc/systemd/system/
 #          sudo systemctl daemon-reload && sudo systemctl enable --now rtac.service
 # Crash restarts are handled by compose (restart: unless-stopped); the unit is
